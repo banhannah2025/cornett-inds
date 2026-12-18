@@ -1,0 +1,35 @@
+name: Publish Robs Voice installer
+on:
+  push:
+    branches: [downloads/robs-voice-1.0]
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Retrieve installer pieces
+        run: |
+          git init source
+          git -C source remote add origin "https://github.com/$GITHUB_REPOSITORY.git"
+          git -C source fetch --depth=1 origin "$GITHUB_SHA"
+          git -C source checkout --detach FETCH_HEAD
+      - name: Reassemble and verify signed installer
+        run: |
+          python3 - <<'PY'
+          import hashlib
+          from pathlib import Path
+          parts=sorted(Path('source/installer-parts').glob('*.part'))
+          assert len(parts)==38, 'Missing installer pieces'
+          data=b''.join(p.read_bytes() for p in parts)
+          assert len(data)==22473521, 'Incorrect installer size'
+          assert hashlib.sha256(data).hexdigest()=='1474db755b840962e4f89f538cbbf8e11c6477e6fea72ec6f8ee0d20cd1b6d9d', 'Installer checksum mismatch'
+          Path('Robs-Voice.apk').write_bytes(data)
+          Path('SHA256SUMS.txt').write_text(hashlib.sha256(data).hexdigest()+'  Robs-Voice.apk\n')
+          PY
+      - name: Publish Android download
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create robs-voice-v1.0 Robs-Voice.apk SHA256SUMS.txt --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Rob's Voice 1.0 — Android installer" --notes-file source/RELEASE-NOTES.md
